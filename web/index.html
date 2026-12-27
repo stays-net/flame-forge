@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Forge</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/estilo.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <p id="demonstracao" role="status"></p>
+  <main>
+    <header>
+      <img src="/logo.svg" alt="Stays">
+      <p class="conexao" role="status"><i></i><span id="conexao">Conectando</span></p>
+    </header>
+    <div class="topo">
+      <div>
+        <h1 id="titulo"></h1>
+        <p id="resumo"></p>
+      </div>
+      <b id="relogio" title="Tempo nesta situação"></b>
+    </div>
+    <div class="colunas">
+      <div class="esquerda">
+        <section aria-labelledby="t-fila">
+          <h2 id="t-fila">Fila</h2>
+          <form id="nova">
+            <input id="nova-titulo" aria-label="Nova feature" placeholder="Nova feature" maxlength="120" autocomplete="off" required>
+            <button class="mais" aria-label="Criar feature" title="Criar feature">
+              <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1V11M1 6H11"/></svg>
+            </button>
+          </form>
+          <div id="fila"></div>
+        </section>
+        <section id="sessoes" aria-label="Agentes"></section>
+      </div>
+      <section id="mapa" aria-label="Mapa dos agentes"></section>
+      <section id="concluidos" aria-label="Concluídos"></section>
+    </div>
+    <section aria-labelledby="t-linha">
+      <h2 id="t-linha">Linha do tempo</h2>
+      <div id="linha"></div>
+    </section>
+  </main>
+</body>
+</html>
