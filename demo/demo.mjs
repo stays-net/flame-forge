@@ -25,13 +25,18 @@ const usar = (sessao, tool, arquivo, por) => ev(sessao, 'PreToolUse', { ...por, 
 function historico(cenario) {
   if (cenario === 'vazio') return [];
   if (cenario === 'muitos' || cenario === 'longo') return varios(cenario);
+  // No completo, a pergunta ficou horas sem resposta: a linha do tempo a encurta.
+  const antes = cenario === 'parado' ? 0 : 150;
   const lista = [
     [95, ev('s0', 'UserPromptSubmit')], [94, ev('s0', 'Stop')],
-    [42, ev('s1', 'UserPromptSubmit')],
-    [41, chamar('s1', 'arquiteto', 'Desenhar a solução')], [41, comecar('s1', 'a1', 'arquiteto')],
-    [35, parar('s1', 'a1', 'arquiteto')],
-    [34, chamar('s1', 'dados', 'Modelar a base')], [34, comecar('s1', 'a2', 'dados')],
-    [27, parar('s1', 'a2', 'dados')],
+    [42 + antes, ev('s1', 'UserPromptSubmit')],
+    [41 + antes, chamar('s1', 'arquiteto', 'Desenhar a solução')], [41 + antes, comecar('s1', 'a1', 'arquiteto')],
+    [35 + antes, parar('s1', 'a1', 'arquiteto')],
+    [34 + antes, chamar('s1', 'dados', 'Modelar a base')], [34 + antes, comecar('s1', 'a2', 'dados')],
+    [27 + antes, parar('s1', 'a2', 'dados')],
+    [26 + antes, ev('s1', 'Stop', { last_assistant_message: 'Posso construir a tela?' })],
+    [20, ev('s1', 'UserPromptSubmit')],
+    [17, ev('s1', 'PermissionRequest', { tool_name: 'Bash' })], [15, ev('s1', 'PostToolUse', { tool_name: 'Bash' })],
     [12, chamar('s1', 'dev', 'Construir a tela')], [12, comecar('s1', 'a3', 'dev')],
     [9, chamar('s1', 'dev', 'Listar reservas', de('a3', 'dev'))], [9, comecar('s1', 'a4', 'dev')],
     [7, chamar('s1', 'dev', 'Filtrar por data', de('a3', 'dev'))], [7, comecar('s1', 'a5', 'dev')],
@@ -40,7 +45,7 @@ function historico(cenario) {
     [2, ev('s1', 'PermissionRequest', { ...de('a6', 'teste'), tool_name: 'Bash' })],
   ];
   if (cenario === 'parado') return [...lista.slice(0, 7), [26, ev('s1', 'Stop')]];
-  return [...lista, [5, ev('s2', 'UserPromptSubmit')], [4, usar('s2', 'Edit', 'contrato.md')]];
+  return [...lista, [5, ev('s2', 'UserPromptSubmit')], [4, usar('s2', 'Edit', 'contrato.md')]].sort((a, b) => b[0] - a[0]);
 }
 
 function varios(cenario) {
