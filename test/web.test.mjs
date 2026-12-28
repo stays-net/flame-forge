@@ -18,7 +18,7 @@ const agente = (id, extras = {}) => ({ id, pai: null, tipo: 'dev', desc: `Tarefa
 const pronto = (id, fim, extras = {}) => agente(id, { status: 'concluido', fim, fazendo: null,
   trechos: [['w', agora - 10 * MIN, fim]], ...extras });
 const sessao = (extras = {}) => ({ id: 's1', status: 'trabalhando', desde: agora - MIN, fazendo: null,
-  agentes: [], ...extras });
+  trechos: [['w', agora - 10 * MIN, agora]], esperou: 0, agentes: [], ...extras });
 const feature = (id, extras = {}) => ({ id, titulo: `Feature ${id}`, estado: 'fila', prioridade: 0, dados: null,
   etapas: { plano: 'pendente', construcao: 'pendente', teste: 'pendente', revisao: 'pendente', entrega: 'pendente' },
   aguarda: null, criada: 1, atualizada: 1, ...extras });
@@ -159,7 +159,7 @@ test('linha: trecho e legenda de permissão', () => {
   const html = desenharLinha({ agentes: [comTrecho('v')], agora });
   assert.match(html, /<rect class="v"/);
   assert.match(html, /<title>Pediu permissão/);
-  assert.match(html, /class="v">Pediu permissão</);
+  assert.match(html, /class="v">Esperando você</);
   assert.doesNotMatch(html, /Esperando permissão/);
 });
 
@@ -207,20 +207,137 @@ test('linha: sem percentual em texto', () => {
 });
 
 test('linha: o tempo em que ninguém trabalhou é encurtado', () => {
-  const H = 60 * MIN;
   const html = desenharLinha({ agora, agentes: [
     pronto('a', agora - 10 * H + 5 * MIN, { inicio: agora - 10 * H,
       trechos: [['w', agora - 10 * H, agora - 10 * H + 5 * MIN]] }),
     agente('b', { inicio: agora - 5 * MIN, trechos: [['w', agora - 5 * MIN, agora]] }),
   ] });
-  const larguras = [...html.matchAll(/<rect class="w" x="[\d.]+%"[^>]*width="([\d.]+)%"/g)].map((m) => Number(m[1]));
-  assert.equal(larguras.length, 2);
-  larguras.forEach((l) => assert.ok(l > 45, `largura ${l}`));
+  assert.equal(larguras(html, 'w').length, 2);
+  larguras(html, 'w').forEach((l) => assert.ok(l > 45, `largura ${l}`));
   assert.match(html, /class="corte"/);
 });
 
 test('linha: sem agentes, aviso curto', () => {
   assert.match(desenharLinha({ agentes: [], agora }), /Nenhum subagente/);
+});
+
+const H = 60 * MIN;
+// Trechos seguidos que terminam em `agora`: [tipo, duração, permissão].
+function seguidos(...partes) {
+  let t = agora - partes.reduce((soma, [, ms]) => soma + ms, 0);
+  return partes.map(([k, ms, ...resto]) => [k, t, t += ms, ...resto]);
+}
+const doPrincipal = (...partes) => {
+  const trechos = seguidos(...partes);
+  return { id: 's1', nome: 'Agente principal', trechos,
+    esperou: trechos.reduce((soma, [k, de, ate]) => (k === 'v' ? soma + ate - de : soma), 0) };
+};
+const retangulos = (html) => [...html.matchAll(/<rect class="([a-z]+)" x="([\d.]+)%" width="([\d.]+)%"/g)]
+  .map(([, k, x, largura]) => ({ k, x: Number(x), largura: Number(largura) }));
+const larguras = (html, k) => retangulos(html).filter((r) => r.k === k).map((r) => r.largura);
+
+test('principal: é a primeira faixa, mesmo sem subagente', () => {
+  const principal = doPrincipal(['w', 5 * MIN], ['v', 12 * MIN + 30_000]);
+  const so = desenharLinha({ principal, agentes: [], agora });
+  assert.match(so, /class="t principal" data-chave="s:s1"/);
+  assert.match(so, /Agente principal/);
+  assert.match(so, /Nenhum subagente ainda/);
+  assert.match(so, />esperou você 12:30</);
+  assert.match(so, /aria-label="Trabalhou 05:00, esperou você 12:30"/);
+  const html = desenharLinha({ principal, agentes: [agente('a')], agora });
+  assert.deepEqual([...html.matchAll(/data-chave="([^"]+)"/g)].map((m) => m[1]), ['s:s1', 'a']);
+  assert.doesNotMatch(html, /Nenhum subagente/);
+});
+
+test('principal: sem espera, não diz que esperou', () => {
+  const html = desenharLinha({ principal: doPrincipal(['w', 5 * MIN]), agentes: [], agora });
+  assert.doesNotMatch(html, /esperou você/);
+});
+
+test('principal: a dica separa pergunta de permissão', () => {
+  const html = desenharLinha({ agentes: [], agora,
+    principal: doPrincipal(['w', MIN], ['v', 2 * MIN], ['w', MIN], ['v', 3 * MIN, true]) });
+  assert.match(html, /<title>Esperando você 02:00/);
+  assert.match(html, /<title>Pediu permissão 03:00/);
+});
+
+test('principal: não conta no limite de agentes', () => {
+  const muitos = Array.from({ length: 60 }, (_, i) => pronto(`p${i}`, agora - (i + 1) * 1000));
+  const html = desenharLinha({ principal: doPrincipal(['w', 10 * MIN]), agentes: [...muitos, agente('vivo')], agora });
+  assert.equal([...html.matchAll(/data-chave=/g)].length, 19);
+  assert.match(html, /Mais 43</);
+});
+
+test('principal: texto de fora nunca vira HTML', () => {
+  const html = desenharLinha({ principal: { ...doPrincipal(['w', MIN]), id: MALDADE, nome: MALDADE }, agentes: [], agora });
+  assert.equal(html.includes('<img') || html.includes('"\''), false);
+});
+
+test('escala: espera de 3 h é encurtada, com marca e a duração verdadeira', () => {
+  const html = desenharLinha({ agentes: [], agora, principal: doPrincipal(['w', 10 * MIN], ['v', 3 * H], ['w', 10 * MIN]) });
+  const [espera] = larguras(html, 'v');
+  assert.ok(espera >= 5 && espera <= 25, `espera ${espera}`);
+  larguras(html, 'w').forEach((l) => assert.ok(l > 35, `trabalho ${l}`));
+  assert.match(html, /<title>Esperando você 3h00, [^<]*encurtad/);
+  assert.match(html, /class="quebra"/);
+  assert.doesNotMatch(html, /class="corte"/);
+});
+
+test('escala: espera curta tem largura mínima e não leva marca', () => {
+  const html = desenharLinha({ agentes: [], agora, principal: doPrincipal(['w', 3 * H], ['v', 5000], ['w', 3 * H]) });
+  assert.ok(larguras(html, 'v')[0] >= 0.7, `espera ${larguras(html, 'v')[0]}`);
+  assert.doesNotMatch(html, /class="quebra"|encurtad/);
+});
+
+test('escala: a espera curta aparece mesmo com subagente trabalhando', () => {
+  const principal = doPrincipal(['w', 3 * H], ['v', 5000], ['w', 3 * H]);
+  const html = desenharLinha({ principal, agora,
+    agentes: [agente('a', { inicio: agora - 6 * H, trechos: [['w', agora - 6 * H, agora]] })] });
+  assert.ok(larguras(html, 'v')[0] >= 0.7);
+});
+
+test('escala: espera proporcional quando é curta perto do trabalho', () => {
+  const html = desenharLinha({ agentes: [], agora, principal: doPrincipal(['w', 45 * MIN], ['v', 5 * MIN], ['w', 50 * MIN]) });
+  assert.ok(Math.abs(larguras(html, 'v')[0] - 5) < 0.1);
+});
+
+test('escala: com subagente trabalhando durante a espera, o tempo não encolhe', () => {
+  const html = desenharLinha({ agora, principal: doPrincipal(['w', 10 * MIN], ['v', 3 * H]),
+    agentes: [agente('a', { inicio: agora - 3 * H, trechos: [['w', agora - 3 * H, agora]] })] });
+  assert.ok(larguras(html, 'v')[0] > 90);
+  assert.doesNotMatch(html, /class="quebra"/);
+});
+
+test('escala: muitas esperas não esmagam o trabalho', () => {
+  for (const [vezes, espera] of [[40, H], [300, 5000]]) {
+    const partes = Array.from({ length: vezes }, () => [['w', 2 * MIN], ['v', espera]]).flat();
+    const html = desenharLinha({ agentes: [], agora, principal: doPrincipal(...partes) });
+    const trabalho = larguras(html, 'w').reduce((a, b) => a + b, 0);
+    assert.ok(trabalho > 55, `${vezes}: ${trabalho}`);
+    assert.ok(Math.min(...larguras(html, 'v')) > 0.05);
+  }
+});
+
+test('escala: só o tempo em que ninguém trabalha nem espera leva a trama', () => {
+  const html = desenharLinha({ agentes: [], agora,
+    principal: doPrincipal(['w', 10 * MIN], ['v', 2 * H], ['p', 5 * H], ['w', 10 * MIN]) });
+  assert.match(html, /Ninguém trabalhou por 5h00/);
+  assert.ok(larguras(html, 'p')[0] < 2);
+  assert.ok(larguras(html, 'v')[0] > 5);
+});
+
+test('escala: segundo plano por horas também é encurtado', () => {
+  const html = desenharLinha({ agentes: [], agora, principal: doPrincipal(['w', 10 * MIN], ['e', 8 * H]) });
+  assert.ok(larguras(html, 'w')[0] > 70);
+  assert.match(html, /<title>Esperando subagente ou tarefa em segundo plano 8h00/);
+});
+
+test('escala: sessão que acabou de começar não gera número inválido', () => {
+  for (const partes of [[['w', 0]], [['v', 0]], [['v', H]], [['p', H]]]) {
+    const html = desenharLinha({ agentes: [], agora, principal: doPrincipal(...partes) });
+    assert.doesNotMatch(html, /NaN|Infinity|undefined|"-/);
+    retangulos(html).forEach(({ x, largura }) => assert.ok(x + largura <= 100.02, `${x}+${largura}`));
+  }
 });
 
 // ---------- regras da tela

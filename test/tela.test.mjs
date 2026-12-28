@@ -9,7 +9,8 @@ const feature = (extras) => ({ id: 'f-1', titulo: 'Uma', estado: 'fila', priorid
   criada: 1, atualizada: 1, ...extras });
 const quadro = (extras) => ({ agora: Date.now(), retrato: { sessoes: [] }, naoLidos: 0,
   fila: { versao: 1, features: [] }, ...extras });
-const sessao = (extras) => ({ id: 's', status: 'concluido', desde: Date.now(), fazendo: null, agentes: [], ...extras });
+const sessao = (extras) => ({ id: 's', status: 'concluido', desde: Date.now(), fazendo: null, agentes: [],
+  trechos: [['w', Date.now() - 1000, Date.now()]], esperou: 0, ...extras });
 
 function classes() {
   const ligadas = new Set();
@@ -198,4 +199,20 @@ test('leitor de tela: a primeira ativação vale mesmo depois de uma tecla em ou
   tela.disparar('click', { target: aprovar, detail: 0 });
   await esperar(20);
   assert.deepEqual(enviados, [{ acao: 'responder', id: 'f-1', resposta: 'aprovar', pedido: 'r-1' }]);
+});
+
+test('linha do tempo: o principal aparece sem subagente e fica quando os concluídos são dispensados', async (t) => {
+  const tela = await abrir(t);
+  const concluido = { id: 'a', pai: null, tipo: 'dev', desc: 'Tarefa', status: 'concluido', permissao: false, inicio: 1,
+    fim: 2, trabalhado: 1, fazendo: null, trechos: [['w', 1, 2]] };
+  assert.match(await htmlDe(() => tela.receber(quadro({ retrato: { sessoes: [sessao()] } }))),
+    /class="t principal"[^]*Agente principal/);
+  const cheio = quadro({ retrato: { sessoes: [sessao({ agentes: [concluido] })] } });
+  assert.match(await htmlDe(() => tela.receber(cheio)), /class="t principal"[^]*class="t" data-chave="a"/);
+  const limpar = { dataset: { acao: 'limpar' }, getAttribute: () => null };
+  const target = { closest: (seletor) => (seletor === '[data-acao]' ? limpar : null) };
+  limpar.closest = () => null;
+  const html = await htmlDe(() => tela.disparar('click', { target, detail: 1 }));
+  assert.match(html, /class="t principal"/);
+  assert.doesNotMatch(html, /data-chave="a"/);
 });

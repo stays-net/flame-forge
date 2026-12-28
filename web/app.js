@@ -379,7 +379,8 @@ function iniciar() {
     trocar('concluidos', desenharConcluidos(concluidos(features, sessao?.agentes ?? []), dispensados));
     trocar('mapa', desenharMapa({ sessao: sessao && { ...sessao, agentes }, feature,
       largura: el('mapa').clientWidth, altura: Math.min(Math.max(innerHeight - 190, 500), 860) }));
-    trocar('linha', desenharLinha({ agentes, agora }));
+    trocar('linha', desenharLinha({ agentes, agora,
+      principal: sessao && { ...sessao, nome: nomeDaSessao(sessoes, sessao) } }));
     vigiarRespostas();
     esperarLeitura();
   }
