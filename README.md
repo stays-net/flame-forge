@@ -12,7 +12,9 @@ O painel não cria nada sozinho e não decide por você. Quem cria e decide é v
   uma pergunta.
 - **Fila:** crie uma feature, suba ou desça na ordem.
 - **Aprovar ou Ajustar:** aparece quando o agente pede a sua resposta sobre um plano ou uma entrega.
-- **Linha do tempo:** quanto cada agente trabalhou e quanto esperou.
+- **Linha do tempo:** quanto cada agente trabalhou e quanto esperou. A primeira faixa é o agente principal; em
+  vermelho, o tempo em que ele esperou você, com o total embaixo do nome. Uma espera longa aparece encurtada,
+  com dois riscos; passe o mouse para ver a duração verdadeira.
 
 As permissões do Claude (rodar um comando, mudar um arquivo) você responde no próprio Claude. O
 painel só avisa.
@@ -248,12 +250,13 @@ Depois, estas configurações do Claude Code
 ## Limites conhecidos
 
 - **O vermelho pode demorar a sair.** O Claude Code não avisa quando você aprova uma permissão. O
-  painel segue em "Pediu permissão" até o comando aprovado terminar.
+  painel segue em "Pediu permissão" até o comando aprovado terminar, e esse tempo entra em "esperou você".
+- **Permissão pedida por um subagente.** A espera aparece na linha dele, e não no total do agente principal.
 - **Permissão negada a um subagente.** Ele termina como "Concluído", mesmo sem ter feito a tarefa.
 - **Quem ficou esperando.** Uma sessão sem sinal por 12 horas é dada como encerrada. Ao abrir o painel,
   isso vale para quem não deu sinal nos últimos 10 minutos; se o Claude continuar, ela volta.
-- **Mapa e linha do tempo.** Mostram até 18 agentes, ou mais se houver mais ativos. "Mais N" diz quantos
-  ficaram de fora.
+- **Mapa e linha do tempo.** Mostram o agente principal e até 18 subagentes, ou mais se houver
+  mais ativos. "Mais N" diz quantos ficaram de fora.
 - **Mensagem logo após fechar o painel.** Em menos de cerca de 1 segundo, o Claude pode mostrar um
   aviso `hook failed`. Ele não impede a resposta.
 - **Painel derrubado à força.** A primeira mensagem seguinte mostra avisos `hook failed`; depois dela
