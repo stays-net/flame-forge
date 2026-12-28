@@ -52,10 +52,24 @@ const DESCER = pequeno('<path d="M2 4L6 8L10 4"/>');
 
 // ---------- sessões
 
-// Com o filtro, a lista muda, e o nome continua o mesmo.
-export function nomeDaSessao(sessoes, sessao) {
-  if (sessao.nome) return sessao.nome;
-  return sessoes.length > 1 ? `Agente principal ${sessoes.indexOf(sessao) + 1}` : 'Agente principal';
+// O nome de cada agente principal: a feature mais recente dele, com "+1" se tratou de outras. Todas
+// ficam na dica. Com o filtro, a feature escolhida. Nome repetido ganha número.
+export function nomearSessoes(sessoes, features, filtrada = null) {
+  const titulos = new Map(features.map((f) => [f.id, f.titulo]));
+  const tratadas = (sessao) => {
+    if (filtrada) return [filtrada.titulo];
+    const ids = (sessao.features ?? []).map(([id]) => id).reverse();
+    return [...new Set(ids)].filter((id) => titulos.has(id)).map((id) => titulos.get(id));
+  };
+  const comNome = sessoes.map((sessao) => {
+    const [ultima = 'Agente principal', ...outras] = tratadas(sessao);
+    return { ...sessao, nome: outras.length ? `${ultima} +${outras.length}` : ultima,
+      dica: ['Agente principal', ...(ultima === 'Agente principal' ? [] : [ultima]), ...outras].join('\n') };
+  });
+  return comNome.map((sessao, i) => {
+    const iguais = comNome.filter((outra) => outra.nome === sessao.nome);
+    return iguais.length > 1 ? { ...sessao, nome: `${sessao.nome} (${iguais.indexOf(comNome[i]) + 1})` } : sessao;
+  });
 }
 
 // A que o gestor escolheu fica. Sem escolha, troca só quando a atual para.
@@ -74,11 +88,10 @@ export function desenharSessoes({ sessoes, atual, mostrarOciosos }) {
     + `${mostrarOciosos ? 'Ocultar ociosos' : `Ociosos ${ociosas}`}</button>` : '';
   const visiveisAgora = sessoes.filter((s) => mostrarOciosos || s.status !== 'ocioso' || s.id === atual);
   const cartoes = visiveisAgora.map((s) => {
-    const nome = nomeDaSessao(sessoes, s);
     const situacao = situacaoDa(s);
     return `<button class="cartao sessao ${s.status}${s.id === atual ? ' atual' : ''}" data-chave="s:${escapar(s.id)}" `
-      + `data-acao="sessao" data-id="${escapar(s.id)}" aria-pressed="${s.id === atual}" title="${situacao}">`
-      + `${nome}<small>${escapar(resumoDaSessao(s))}</small>${icone(s.status)}</button>`;
+      + `data-acao="sessao" data-id="${escapar(s.id)}" aria-pressed="${s.id === atual}" title="${escapar([situacao, s.dica].filter(Boolean).join('\n'))}">`
+      + `<span class="nome">${escapar(s.nome)}</span><small>${escapar(resumoDaSessao(s))}</small>${icone(s.status)}</button>`;
   }).join('');
   return `<h2>Agentes<span>${botao}</span></h2>${cartoes || '<p class="vazio">Nenhum agente trabalhando</p>'}`;
 }
@@ -380,9 +393,9 @@ function iniciar() {
     const opcoes = paraFiltrar(features, separarFila(features).iniciadas, todas);
     const filtrada = opcoes.find((f) => f.id === tela.filtro) ?? null;
     tela.filtro = filtrada?.id ?? null;
-    const comNome = todas.map((s) => ({ ...s, nome: nomeDaSessao(todas, s) }));
-    const sessoes = filtrada
-      ? comNome.filter((s) => atividadeNa(s, filtrada.id)).map((s) => recortar(s, filtrada.id)) : comNome;
+    const mostradas = filtrada
+      ? todas.filter((s) => atividadeNa(s, filtrada.id)).map((s) => recortar(s, filtrada.id)) : todas;
+    const sessoes = nomearSessoes(mostradas, features, filtrada);
     const sessao = escolherSessao(sessoes, tela);
     tela.atual = sessao?.id ?? null;
     tela.desde = sessao?.desde ?? null;
@@ -391,7 +404,7 @@ function iniciar() {
     const feature = filtrada ?? featureDaVez(features, sessao);
     const situacoes = new Map(features.map((f) => [f.id, situacaoDaFeature(f, todas)]));
     const agentes = visiveis(sessao?.agentes ?? [], dispensados);
-    el('titulo').textContent = feature?.titulo ?? (sessao ? nomeDaSessao(sessoes, sessao) : 'Nenhum agente trabalhando');
+    el('titulo').textContent = feature?.titulo ?? sessao?.nome ?? 'Nenhum agente trabalhando';
     el('resumo').textContent = resumir(sessao, feature);
     document.body.classList.toggle('responder', features.some((f) => f.aguarda));
     mostrarRelogio();

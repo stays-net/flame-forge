@@ -15,8 +15,9 @@ O painel não cria nada sozinho e não decide por você. Quem cria e decide é v
 - **Filtro por feature:** com mais de uma feature começada, aparece no topo um círculo para cada uma. A borda gira
   em azul quando há agente trabalhando nela e em vermelho quando ela espera você; em verde, está pronta. Clique para
   ver só os agentes e o tempo dessa feature, e clique de novo para voltar a ver todas.
-- **Linha do tempo:** quanto cada agente trabalhou e quanto esperou. A primeira faixa é o agente principal; em
-  vermelho, o tempo em que ele esperou você, com o total embaixo do nome. Uma espera longa aparece encurtada,
+- **Linha do tempo:** quanto cada agente trabalhou e quanto esperou. A primeira faixa é o agente principal, com o
+  nome da feature em que ele trabalha ("+1" quando já tratou de outra); em vermelho, o tempo em que ele esperou
+  você, com o total embaixo do nome. Uma espera longa aparece encurtada,
   com dois riscos; passe o mouse para ver a duração verdadeira.
 
 As permissões do Claude (rodar um comando, mudar um arquivo) você responde no próprio Claude. O

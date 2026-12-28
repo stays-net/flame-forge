@@ -6,7 +6,7 @@ import { desenharMapa } from '../web/mapa.js';
 import { desenharFiltro, iconeDaFeature, paraFiltrar, recortar, situacaoDaFeature } from '../web/filtro.js';
 import { igualar } from '../web/igualar.js';
 import { concluidos, contarTrabalhando, atualizarErro, criarGuarda, desenharConcluidos, desenharFila, desenharSessoes, escolherSessao, faltaAvisar,
-  featureAtual, naoLidosDesde, nomeDaSessao, resumir, separarFila, soLista, vizinha,
+  featureAtual, naoLidosDesde, nomearSessoes, resumir, separarFila, soLista, vizinha,
   visiveis } from '../web/app.js';
 
 const agora = 1_800_000_000_000;
@@ -343,11 +343,32 @@ test('escala: sessão que acabou de começar não gera número inválido', () =>
 
 // ---------- regras da tela
 
-test('sessão: numera só quando há mais de uma', () => {
-  const s1 = sessao();
-  const s2 = sessao({ id: 's2' });
-  assert.equal(nomeDaSessao([s1], s1), 'Agente principal');
-  assert.equal(nomeDaSessao([s1, s2], s2), 'Agente principal 2');
+const F1 = { id: 'f-1', titulo: 'Relatório <b>' };
+const F2 = { id: 'f-2', titulo: 'Chegadas' };
+const nomes = (...args) => nomearSessoes(...args).map((s) => s.nome);
+
+test('nome do agente principal: a feature mais recente, e quantas mais ele tratou', () => {
+  const tratou = (id, ...ids) => sessao({ id, features: ids.map((feature, i) => [feature, i, i + 1]) });
+  const duas = [tratou('s1', 'f-1', 'f-2', 'f-1'), tratou('s2', 'f-2')];
+  assert.deepEqual(nomes(duas, [F1, F2]), ['Relatório <b> +1', 'Chegadas']);
+  assert.equal(nomearSessoes(duas, [F1, F2])[0].dica, 'Agente principal\nRelatório <b>\nChegadas');
+  assert.deepEqual(nomes(duas, [F1, F2], F2), ['Chegadas (1)', 'Chegadas (2)']);
+  // de uma feature que não está na fila, só se sabe o id
+  assert.deepEqual(nomes([tratou('s1', 'f-9')], [F1]), ['Agente principal']);
+});
+
+test('nome do agente principal: sem feature, numera só quando há mais de um', () => {
+  assert.deepEqual(nomes([sessao()], []), ['Agente principal']);
+  assert.deepEqual(nomes([sessao(), sessao({ id: 's2' })], []), ['Agente principal (1)', 'Agente principal (2)']);
+});
+
+test('nome do agente principal: o título entra como texto no cartão e na linha', () => {
+  const [s] = nomearSessoes([sessao({ features: [['f-1', 1, 2]] })], [F1]);
+  for (const html of [desenharSessoes({ sessoes: [s], atual: 's1', mostrarOciosos: false }),
+    desenharLinha({ principal: s, agentes: [], agora })]) {
+    assert.match(html, /Relatório &#60;b&#62;/);
+    assert.doesNotMatch(html, /Relatório <b>/);
+  }
 });
 
 test('sessão: a escolhida pelo gestor fica; senão, quem espera resposta e depois quem trabalha', () => {
@@ -363,11 +384,11 @@ test('sessão: a escolhida pelo gestor fica; senão, quem espera resposta e depo
 });
 
 test('sessões: ociosas ocultas, com botão para mostrar', () => {
-  const sessoes = [sessao(), sessao({ id: 's2', status: 'ocioso' })];
+  const sessoes = nomearSessoes([sessao(), sessao({ id: 's2', status: 'ocioso' })], []);
   const fechada = desenharSessoes({ sessoes, atual: 's1', mostrarOciosos: false });
-  assert.doesNotMatch(fechada, /Agente principal 2/);
+  assert.doesNotMatch(fechada, /Agente principal \(2\)/);
   assert.match(fechada, /Ociosos 1/);
-  assert.match(desenharSessoes({ sessoes, atual: 's1', mostrarOciosos: true }), /Agente principal 2/);
+  assert.match(desenharSessoes({ sessoes, atual: 's1', mostrarOciosos: true }), /Agente principal \(2\)/);
 });
 
 test('fila: iniciadas primeiro, depois por prioridade; prontas fora', () => {

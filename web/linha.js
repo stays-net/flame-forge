@@ -50,11 +50,11 @@ export function desenharLinha({ principal = null, agentes: todos, agora, umaFeat
     + (resto ? `<p class="vazio">Mais ${resto}</p>` : '');
 }
 
-function desenharPrincipal({ id, nome, trechos, esperou }, escala, cortes) {
+function desenharPrincipal({ id, nome, dica = nome, trechos, esperou }, escala, cortes) {
   const trabalhou = somar(trechos.filter(([k]) => k === 'w').map(([, de, ate]) => ate - de));
   // À vista, sem passar o mouse. Menos de um segundo sairia 00:00.
   const espera = esperou >= 1000 ? `esperou você ${duracao(esperou)}` : '';
-  return `<div class="t principal" data-chave="s:${escapar(id)}"><span>${escapar(nome)}${espera && `<small>${espera}</small>`}</span>`
+  return `<div class="t principal" data-chave="s:${escapar(id)}"><span title="${escapar(dica)}">${escapar(nome)}${espera && `<small>${espera}</small>`}</span>`
     + `<svg role="img" aria-label="Trabalhou ${duracao(trabalhou)}${espera && `, ${espera}`}">${cortes}`
     + `${desenharTrechos(trechos, escala, { nomes: NOMES_DO_PRINCIPAL, meio: 20, altura: 7 })}</svg></div>`;
 }
