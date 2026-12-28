@@ -546,3 +546,126 @@ test('R13: agente encerrado pela permissão negada descarta a chamada negada', (
   );
   assert.equal(agente(estado, 'd', 6).desc, 'REAL');
 });
+
+// ---------- trechos do agente principal
+
+const principal = (estado, agora) => sessao(estado, agora).trechos;
+const PROMPT = ev(0, 'UserPromptSubmit');
+const pedePermissao = (t, extra = {}) => ev(t, 'PermissionRequest', { tool: 'Bash', ...extra });
+const terminou = (t, tool, extra = {}) => ev(t, 'PostToolUse', { tool, ...extra });
+
+test('principal: pergunta no fim do turno é espera, turno sem pergunta é parado', () => {
+  const estado = montar(PROMPT, ev(5, 'Stop', { pergunta: true }), ev(20, 'UserPromptSubmit'), ev(30, 'Stop'),
+    ev(50, 'UserPromptSubmit'));
+  assert.deepEqual(principal(estado, 60), [['w', 0, 5], ['v', 5, 20], ['w', 20, 30], ['p', 30, 50], ['w', 50, 60]]);
+  assert.equal(sessao(estado, 60).esperou, 15);
+});
+
+test('principal: a espera aberta cresce com a hora e dura até 12 h', () => {
+  const estado = montar(PROMPT, ev(5, 'Stop', { pergunta: true }));
+  assert.deepEqual(principal(estado, 3 * H), [['w', 0, 5], ['v', 5, 3 * H]]);
+  assert.equal(sessao(estado, 3 * H).esperou, 3 * H - 5);
+  assert.equal(principal(estado, 5 + 12 * H - 1).at(-1)[0], 'v');
+  assert.deepEqual(principal(estado, 13 * H), [['w', 0, 5], ['p', 5, 13 * H]]);
+  // O que a tela já mostrava como parado continua parado.
+  aplicar(estado, ev(13 * H, 'UserPromptSubmit'));
+  assert.deepEqual(principal(estado, 13 * H + 9), [['w', 0, 5], ['p', 5, 13 * H], ['w', 13 * H, 13 * H + 9]]);
+});
+
+test('principal: só a permissão leva a marca, a pergunta com opções não', () => {
+  const estado = montar(PROMPT, pedePermissao(5), terminou(9, 'Bash'), usa(12, null, 'AskUserQuestion'),
+    pedePermissao(13, { tool: 'AskUserQuestion' }), terminou(20, 'AskUserQuestion'));
+  assert.deepEqual(principal(estado, 25),
+    [['w', 0, 5], ['v', 5, 9, true], ['w', 9, 12], ['v', 12, 20], ['w', 20, 25]]);
+});
+
+test('principal: espera o subagente em primeiro plano, não o que ficou em segundo', () => {
+  const estado = montar(PROMPT, chama(1, null, 'dados', 'Base'), comeca(2, 'd', 'dados'), usa(5, 'd', 'Bash'),
+    para(8, 'd', 'dados'), lancou(9, null, 'dados', 'Base', 'd'));
+  assert.deepEqual(principal(estado, 12), [['w', 0, 2], ['e', 2, 8], ['w', 8, 12]]);
+
+  const solto = montar(PROMPT, chama(1, null, 'dados', 'Base'), comeca(2, 'd', 'dados'),
+    lancou(2, null, 'dados', 'Base', 'd'), usa(5, 'd', 'Bash'));
+  assert.deepEqual(principal(solto, 9), [['w', 0, 9]]);
+});
+
+test('principal: a permissão do subagente fica na linha dele', () => {
+  const estado = montar(PROMPT, chama(1, null, 'dados', 'Base'), comeca(2, 'd', 'dados'), pedePermissao(5, { agente: 'd' }));
+  assert.equal(sessao(estado, 9).status, 'esperando');
+  assert.deepEqual(principal(estado, 9), [['w', 0, 2], ['e', 2, 9]]);
+  assert.equal(sessao(estado, 9).esperou, 0);
+  assert.equal(agente(estado, 'd', 9).trechos.at(-1)[0], 'v');
+});
+
+test('principal: a permissão para chamar o subagente termina quando ele começa', () => {
+  const estado = montar(PROMPT, chama(1, null, 'dados', 'Base'), pedePermissao(2, { tool: 'Agent' }), comeca(6, 'd', 'dados'));
+  assert.deepEqual(principal(estado, 9), [['w', 0, 2], ['v', 2, 6, true], ['e', 6, 9]]);
+  assert.deepEqual([sessao(estado, 9).status, sessao(estado, 9).desde], ['trabalhando', 6]);
+});
+
+test('principal: em segundo plano espera; sem ninguém trabalhando, para no último sinal', () => {
+  const estado = montar(PROMPT, comeca(1, 'a', 'dados'), ev(2, 'Stop'), para(8, 'a', 'dados'));
+  assert.deepEqual(principal(estado, 9), [['w', 0, 2], ['e', 2, 9]]);
+  assert.deepEqual(principal(estado, 20 * MIN), [['w', 0, 2], ['e', 2, 8], ['p', 8, 20 * MIN]]);
+  aplicar(estado, ev(30 * MIN, 'UserPromptSubmit'));
+  assert.deepEqual(principal(estado, 31 * MIN), [['w', 0, 2], ['e', 2, 8], ['p', 8, 30 * MIN], ['w', 30 * MIN, 31 * MIN]]);
+  assert.equal(principal(montar(PROMPT, ev(2, 'Stop', { segundoPlano: true })), H).at(-1)[0], 'e');
+});
+
+test('principal calado: parou no último sinal, a menos que a mesma ação termine depois', () => {
+  const base = () => montar(PROMPT, usa(5, null, 'Bash'));
+  assert.deepEqual(principal(base(), 40 * MIN), [['w', 0, 5], ['p', 5, 40 * MIN]]);
+  const demorou = base();
+  aplicar(demorou, terminou(40 * MIN, 'Bash'));
+  assert.deepEqual(principal(demorou, 41 * MIN), [['w', 0, 41 * MIN]]);
+  const retomada = base();
+  aplicar(retomada, ev(40 * MIN, 'UserPromptSubmit'));
+  assert.deepEqual(principal(retomada, 41 * MIN), [['w', 0, 5], ['p', 5, 40 * MIN], ['w', 40 * MIN, 41 * MIN]]);
+});
+
+for (const tipo of ['Interrupt', 'SessionEnd']) {
+  test(`principal: ${tipo} termina a espera`, () => {
+    const estado = montar(PROMPT, pedePermissao(5), ev(9, tipo));
+    assert.deepEqual(principal(estado, 12), [['w', 0, 5], ['v', 5, 9, true], ['p', 9, 12]]);
+  });
+}
+
+test('principal: SessionEnd de sessão calada não estica o trabalho', () => {
+  const estado = montar(PROMPT, usa(5, null, 'Bash'), ev(3 * H, 'SessionEnd'));
+  assert.deepEqual(principal(estado, 4 * H), [['w', 0, 5], ['p', 5, 4 * H]]);
+});
+
+test('principal relido do histórico: para no último evento e volta com um evento novo', () => {
+  const t = 60 * MIN;
+  const relido = (...eventos) => {
+    const estado = montar(PROMPT, ...eventos);
+    encerrarParados(estado, t);
+    return estado;
+  };
+  const trabalhava = relido(usa(5, null, 'Bash'));
+  assert.deepEqual(principal(trabalhava, t), [['w', 0, 5], ['p', 5, t]]);
+  aplicar(trabalhava, usa(t + 1, null, 'Read'));
+  assert.deepEqual(principal(trabalhava, t + 2), [['w', 0, 5], ['p', 5, t + 1], ['w', t + 1, t + 2]]);
+
+  // A resposta chegou: a pergunta seguia aberta com o painel fechado.
+  const perguntou = relido(ev(5, 'Stop', { pergunta: true }));
+  assert.deepEqual(principal(perguntou, t), [['w', 0, 5], ['p', 5, t]]);
+  aplicar(perguntou, ev(t + 1, 'UserPromptSubmit'));
+  assert.deepEqual(principal(perguntou, t + 2), [['w', 0, 5], ['v', 5, t + 1], ['w', t + 1, t + 2]]);
+});
+
+test('principal: hora que volta não cria trecho negativo', () => {
+  const estado = montar(PROMPT, usa(100, null, 'Bash'), pedePermissao(100), terminou(90, 'Bash'), ev(95, 'Stop', { pergunta: true }));
+  for (const agora of [80, 200]) {
+    const trechos = principal(estado, agora);
+    trechos.forEach(([, de, ate], i) => {
+      assert.ok(ate >= de, JSON.stringify(trechos));
+      if (i) assert.equal(de, trechos[i - 1][2]);
+    });
+  }
+});
+
+test('principal: sessão longa junta os trechos iguais', () => {
+  const eventos = Array.from({ length: 3000 }, (_, i) => [usa(i * 2 + 1, null, 'Bash'), terminou(i * 2 + 2, 'Bash')]).flat();
+  assert.deepEqual(principal(montar(PROMPT, ...eventos), 6001), [['w', 0, 6001]]);
+});
