@@ -216,3 +216,27 @@ test('linha do tempo: o principal aparece sem subagente e fica quando os concluÃ
   assert.match(html, /class="t principal"/);
   assert.doesNotMatch(html, /data-chave="a"/);
 });
+
+test('filtro: escolher uma feature deixa sÃ³ os agentes dela; de novo, voltam todos', async (t) => {
+  const tela = await abrir(t);
+  const t0 = Date.now();
+  const ag = (id, f) => ({ id, pai: null, tipo: 'dev', desc: `Tarefa ${id}`, feature: f, status: 'trabalhando',
+    permissao: false, inicio: t0 - 1000, fim: null, trabalhado: 1000, fazendo: null, trechos: [['w', t0 - 1000, t0]] });
+  const features = [feature({ id: 'f-1', titulo: 'Uma', estado: 'andamento' }), feature({ id: 'f-2', titulo: 'Outra', estado: 'andamento' })];
+  const cheio = quadro({ fila: { versao: 1, features }, retrato: { sessoes: [sessao({ status: 'trabalhando', feature: 'f-1',
+    features: [['f-1', t0 - 1000, t0]], agentes: [ag('a', 'f-1'), ag('b', 'f-2')] })] } });
+  const todas = await htmlDe(() => tela.receber(cheio));
+  assert.match(todas, /class="bolha trabalhando"/);
+  assert.match(todas, /data-chave="a"[^]*data-chave="b"/);
+  const botao = { dataset: { acao: 'filtrar', id: 'f-2' }, getAttribute: () => null, closest: () => null };
+  const target = { closest: (seletor) => (seletor === '[data-acao]' ? botao : null) };
+  const html = await htmlDe(() => tela.disparar('click', { target, detail: 1 }));
+  assert.equal(tela.titulo(), 'Outra');
+  assert.match(html, /class="t" data-chave="b"/);
+  assert.doesNotMatch(html, /data-chave="a"|class="t principal"/);
+  assert.match(await htmlDe(() => tela.disparar('click', { target, detail: 1 })), /class="t principal"[^]*data-chave="a"/);
+  // Sem o que filtrar, o filtro sai sozinho.
+  tela.disparar('click', { target, detail: 1 });
+  tela.receber(quadro({ ...cheio, fila: { versao: 1, features: [features[0]] } }));
+  assert.equal(tela.titulo(), 'Uma');
+});

@@ -23,6 +23,7 @@ const ARQUIVOS = new Map([
   ['/app.js', ['app.js', JS]],
   ['/igualar.js', ['igualar.js', JS]],
   ['/mapa.js', ['mapa.js', JS]],
+  ['/filtro.js', ['filtro.js', JS]],
   ['/linha.js', ['linha.js', JS]],
   ['/logo.svg', ['logo.svg', 'image/svg+xml']],
 ]);

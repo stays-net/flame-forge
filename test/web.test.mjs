@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { desenharLinha } from '../web/linha.js';
 import { desenharMapa } from '../web/mapa.js';
+import { desenharFiltro, iconeDaFeature, paraFiltrar, recortar, situacaoDaFeature } from '../web/filtro.js';
 import { igualar } from '../web/igualar.js';
 import { concluidos, contarTrabalhando, atualizarErro, criarGuarda, desenharConcluidos, desenharFila, desenharSessoes, escolherSessao, faltaAvisar,
   featureAtual, naoLidosDesde, nomeDaSessao, resumir, separarFila, soLista, vizinha,
@@ -704,4 +705,63 @@ test('o aviso de demonstração nasce vazio, anunciado e fora do que rola por ba
   const ler = (nome) => readFileSync(new URL(`../web/${nome}`, import.meta.url), 'utf8');
   assert.match(ler('index.html'), /<p id="demonstracao" role="status"><\/p>\s*<main>/);
   assert.match(ler('estilo.css'), /#demonstracao:not\(:empty\) \{[^}]*position: sticky;[^}]*top: 0;/);
+});
+
+// ---------- filtro por feature
+
+// O principal: 6 min na `a`, 4 na `b`, onde está agora.
+const emDuas = (extras) => sessao({ feature: 'b', permissao: false,
+  features: [['a', agora - 10 * MIN, agora - 4 * MIN], ['b', agora - 4 * MIN, agora]],
+  trechos: [['w', agora - 10 * MIN, agora - 5 * MIN], ['v', agora - 5 * MIN, agora - 3 * MIN], ['w', agora - 3 * MIN, agora]],
+  esperou: 2 * MIN, agentes: [agente('x', { feature: 'a' }), agente('y', { feature: 'b' })], ...extras });
+
+test('filtro: só com mais de uma iniciada; pronta entra se tem agentes no histórico', () => {
+  const [a, b] = [feature('a', { estado: 'andamento' }), feature('b', { estado: 'pronta' })];
+  assert.deepEqual(paraFiltrar([a], [a], [emDuas()]), []);
+  assert.deepEqual(paraFiltrar([a, b], [a], [sessao()]), []);
+  assert.deepEqual(paraFiltrar([a, b], [a], [emDuas()]).map((f) => f.id), ['a', 'b']);
+  assert.equal(desenharFiltro({ opcoes: [], situacoes: new Map(), escolhida: null }), '');
+});
+
+test('filtro: a situação é a mais urgente de quem está na feature', () => {
+  const situacao = (s, extras) => situacaoDaFeature(feature('a', { estado: 'andamento', ...extras }), [s]);
+  assert.equal(situacao(emDuas()), 'trabalhando');
+  assert.equal(situacao(emDuas(), { aguarda: 'plano' }), 'esperando');
+  assert.equal(situacao(emDuas({ agentes: [agente('x', { feature: 'a', status: 'esperando' })] })), 'esperando');
+  // O principal está na outra: o trabalho dele não conta aqui.
+  assert.equal(situacao(emDuas({ agentes: [] })), 'parada');
+  assert.equal(situacao(emDuas({ agentes: [], feature: 'a' })), 'trabalhando');
+  assert.equal(situacao(emDuas({ agentes: [] }), { estado: 'pronta' }), 'concluido');
+});
+
+test('filtro: o recorte tem só os agentes e o tempo da feature', () => {
+  const a = recortar(emDuas(), 'a');
+  assert.deepEqual(a.agentes.map(({ id }) => id), ['x']);
+  assert.deepEqual(a.trechos, [['w', agora - 10 * MIN, agora - 5 * MIN], ['v', agora - 5 * MIN, agora - 4 * MIN]]);
+  assert.equal(a.esperou, MIN);
+  const parada = recortar(emDuas({ agentes: [] }), 'a');
+  assert.deepEqual([parada.status, parada.desde], ['concluido', agora - 4 * MIN]);
+  // A permissão pedida na outra feature não deixa esta em vermelho.
+  const outra = emDuas({ status: 'esperando', permissao: true,
+    agentes: [agente('x', { feature: 'a', status: 'esperando', permissao: true })] });
+  assert.deepEqual([recortar(outra, 'b').status, recortar(outra, 'b').permissao], ['trabalhando', false]);
+  assert.deepEqual([recortar(outra, 'a').status, recortar(outra, 'a').permissao], ['esperando', true]);
+});
+
+test('filtro: um círculo por feature, com nome, situação e a escolhida marcada', () => {
+  const html = desenharFiltro({ opcoes: [feature('a', { titulo: MALDADE }), feature('b')], escolhida: 'b',
+    situacoes: new Map([['a', 'esperando'], ['b', 'trabalhando']]) });
+  assert.equal(html.match(/<button/g).length, 3);
+  assert.equal(html.includes('<img'), false);
+  assert.doesNotMatch(html, /style=/);
+  assert.match(html, /class="bolha esperando"[^>]*aria-pressed="false"/);
+  assert.match(html, /class="bolha trabalhando"[^>]*data-id="b" aria-pressed="true" title="Feature b: Trabalhando"/);
+  assert.match(desenharFiltro({ opcoes: [feature('a')], situacoes: new Map(), escolhida: null }), /data-id="" aria-pressed="true"/);
+  assert.notEqual(iconeDaFeature('Relatório do mês'), iconeDaFeature('Limpeza'));
+});
+
+test('fila: com o agente dizendo a feature, duas em andamento mostram qual trabalha', () => {
+  const html = fila([feature('a', { estado: 'andamento' }), feature('b', { estado: 'andamento' })], { ativas: new Set(['b']) });
+  assert.equal(html.match(/cartao trabalhando/g).length, 1);
+  assert.match(html, /cartao trabalhando" data-chave="b"/);
 });

@@ -1,5 +1,6 @@
 // Tela do painel: recebe os quadros do servidor, desenha e envia o que o gestor decide.
 // As funções exportadas são puras; o navegador só entra a partir de iniciar().
+import { atividadeNa, desenharFiltro, paraFiltrar, recortar, situacaoDaFeature } from './filtro.js';
 import { igualar } from './igualar.js';
 import { desenharLinha, duracao } from './linha.js';
 import { comAcima, desenharMapa, escapar, etapasConcluidas, PERMISSAO, rotulo } from './mapa.js';
@@ -51,7 +52,9 @@ const DESCER = pequeno('<path d="M2 4L6 8L10 4"/>');
 
 // ---------- sessões
 
+// Com o filtro, a lista muda, e o nome continua o mesmo.
 export function nomeDaSessao(sessoes, sessao) {
+  if (sessao.nome) return sessao.nome;
   return sessoes.length > 1 ? `Agente principal ${sessoes.indexOf(sessao) + 1}` : 'Agente principal';
 }
 
@@ -119,6 +122,14 @@ export function featureAtual(features) {
   return iniciadas.find((f) => f.estado === 'andamento') ?? iniciadas[0] ?? null;
 }
 
+// De qual feature a tela fala sem filtro: a que a sessão mostrada trata, se ainda estiver aberta.
+export function featureDaVez(features, sessao) {
+  return separarFila(features).iniciadas.find((f) => f.id === sessao?.feature) ?? featureAtual(features);
+}
+
+// Trabalho que não se sabe de qual feature é.
+const trabalhaSemFeature = (sessoes) => sessoes.some((s) => s.status === 'trabalhando' && !s.feature);
+
 const alguemTrabalha = (sessoes) => sessoes.some((s) => s.status === 'trabalhando');
 
 // Desde quando há pedido que nenhum Claude leu. null = não há. Sem saber, fica como estava.
@@ -132,19 +143,20 @@ export function faltaAvisar(desde, agora, sessoes) {
   return desde !== null && agora - desde >= LEITURA && !alguemTrabalha(sessoes);
 }
 
-// `avisar`: falta mandar mensagem no Claude. `trabalhando`: há sessão trabalhando agora.
-export function desenharFila({ features, erroFila, erro, avisar, trabalhando }) {
+// `avisar`: falta mandar mensagem no Claude. `ativas`: ids das que têm agente trabalhando.
+// `trabalhando`: há sessão trabalhando sem dizer em qual feature.
+export function desenharFila({ features, erroFila, erro, avisar, trabalhando, ativas = new Set() }) {
   if (erroFila) {
     return avisoDaFila(ERROS_DA_FILA.get(erroFila) ?? 'Não deu para ler a fila agora.');
   }
   const { iniciadas, paradas } = separarFila(features);
   const erroDe = (alvo) => (erro?.alvo === alvo
     ? `<p class="aviso" data-chave="aviso:erro" role="alert">${escapar(erro.texto)}</p>` : '');
-  // Com duas em andamento não dá para saber em qual o agente trabalha.
+  // Sem a sessão dizer, só dá para saber em qual o agente trabalha quando há uma em andamento.
   const emCurso = iniciadas.filter((f) => f.estado === 'andamento' || !f.aguarda);
   const daVez = trabalhando && emCurso.length === 1 ? emCurso[0] : null;
   const cartoes = [
-    ...iniciadas.map((f) => cartaoIniciado(f, f === daVez, erroDe(f.id))),
+    ...iniciadas.map((f) => cartaoIniciado(f, f === daVez || ativas.has(f.id), erroDe(f.id))),
     ...paradas.map((f, i) => cartaoParado(f, i, paradas.length, erroDe(f.id))),
   ].join('');
   const vazio = features.length ? 'Fila vazia' : 'Crie a primeira feature';
@@ -195,7 +207,8 @@ export function resumir(sessao, feature) {
   return (feature && parada ? resumoDaFeature(feature) : resumoDaSessao(sessao)) + subagentes;
 }
 
-const resumoDaFeature = ({ aguarda }) => AGUARDA[aguarda] ?? 'Nenhum agente trabalhando';
+const resumoDaFeature = ({ aguarda, estado }) => AGUARDA[aguarda]
+  ?? (estado === 'pronta' ? 'Feature pronta' : 'Nenhum agente trabalhando');
 
 // ---------- concluídos
 
@@ -301,6 +314,7 @@ function iniciar() {
   const el = (id) => document.getElementById(id);
   const dispensados = new Set(soLista(ler('dispensados', [])));
   const tela = { quadro: null, conectado: false, diferenca: 0, atual: null, escolhida: null,
+    filtro: null, desde: null, concluidos: [],
     mostrarOciosos: false, erro: null, naoLidosDesde: null, falhou: false };
   const enviando = new Map(); // alvo -> 'indo' | 'feito' (falta chegar o quadro novo)
   const desenhado = new Map();
@@ -361,26 +375,37 @@ function iniciar() {
   }
 
   function desenharQuadro() {
-    const { agora, retrato: { sessoes }, fila, erroFila = null } = tela.quadro;
+    const { agora, retrato: { sessoes: todas }, fila, erroFila = null } = tela.quadro;
     const features = fila?.features ?? [];
+    const opcoes = paraFiltrar(features, separarFila(features).iniciadas, todas);
+    const filtrada = opcoes.find((f) => f.id === tela.filtro) ?? null;
+    tela.filtro = filtrada?.id ?? null;
+    const comNome = todas.map((s) => ({ ...s, nome: nomeDaSessao(todas, s) }));
+    const sessoes = filtrada
+      ? comNome.filter((s) => atividadeNa(s, filtrada.id)).map((s) => recortar(s, filtrada.id)) : comNome;
     const sessao = escolherSessao(sessoes, tela);
     tela.atual = sessao?.id ?? null;
+    tela.desde = sessao?.desde ?? null;
+    tela.concluidos = concluidos(filtrada ? [filtrada] : features, sessao?.agentes ?? []);
 
-    const feature = featureAtual(features);
+    const feature = filtrada ?? featureDaVez(features, sessao);
+    const situacoes = new Map(features.map((f) => [f.id, situacaoDaFeature(f, todas)]));
     const agentes = visiveis(sessao?.agentes ?? [], dispensados);
     el('titulo').textContent = feature?.titulo ?? (sessao ? nomeDaSessao(sessoes, sessao) : 'Nenhum agente trabalhando');
     el('resumo').textContent = resumir(sessao, feature);
     document.body.classList.toggle('responder', features.some((f) => f.aguarda));
     mostrarRelogio();
 
+    trocar('filtro', desenharFiltro({ opcoes, situacoes, escolhida: tela.filtro }));
     trocar('fila', desenharFila({ features, erroFila, erro: tela.erro,
-      avisar: faltaAvisar(tela.naoLidosDesde, performance.now(), sessoes), trabalhando: alguemTrabalha(sessoes) }));
+      avisar: faltaAvisar(tela.naoLidosDesde, performance.now(), todas), trabalhando: trabalhaSemFeature(todas),
+      ativas: new Set([...situacoes].filter(([, situacao]) => situacao === 'trabalhando').map(([id]) => id)) }));
     trocar('sessoes', desenharSessoes({ sessoes, atual: tela.atual, mostrarOciosos: tela.mostrarOciosos }));
-    trocar('concluidos', desenharConcluidos(concluidos(features, sessao?.agentes ?? []), dispensados));
+    trocar('concluidos', desenharConcluidos(tela.concluidos, dispensados));
     trocar('mapa', desenharMapa({ sessao: sessao && { ...sessao, agentes }, feature,
       largura: el('mapa').clientWidth, altura: Math.min(Math.max(innerHeight - 190, 500), 860) }));
-    trocar('linha', desenharLinha({ agentes, agora,
-      principal: sessao && { ...sessao, nome: nomeDaSessao(sessoes, sessao) } }));
+    trocar('linha', desenharLinha({ agentes, agora, umaFeature: filtrada !== null,
+      principal: sessao?.trechos.length ? sessao : null }));
     vigiarRespostas();
     esperarLeitura();
   }
@@ -453,10 +478,10 @@ function iniciar() {
   }
 
   function mostrarRelogio() {
-    const sessao = tela.quadro?.retrato.sessoes.find((s) => s.id === tela.atual);
+    const { desde } = tela;
     // Desconectado, o relógio para: não dá para saber se a situação ainda é a mesma.
-    if (sessao && (!tela.conectado || tela.falhou)) return;
-    escrever(el('relogio'), sessao ? duracao(Date.now() + tela.diferenca - sessao.desde) : '');
+    if (desde !== null && (!tela.conectado || tela.falhou)) return;
+    escrever(el('relogio'), desde === null ? '' : duracao(Date.now() + tela.diferenca - desde));
   }
 
   function aoClicar({ target, detail }) {
@@ -465,14 +490,14 @@ function iniciar() {
     if (resposta && !guarda.aceitar(resposta, { detalhe: detail })) return;
     if (!botao || !tela.quadro || botao.getAttribute('aria-disabled') === 'true') return;
     const { acao, id, pedido } = botao.dataset;
-    const itens = () => concluidos(tela.quadro.fila?.features ?? [],
-      tela.quadro.retrato.sessoes.find((s) => s.id === tela.atual)?.agentes ?? []);
     const acoes = {
+      // Clicar na escolhida volta a mostrar todas.
+      filtrar: () => { tela.filtro = id && id !== tela.filtro ? id : null; },
       sessao: () => { tela.escolhida = id; },
       ociosos: () => { tela.mostrarOciosos = !tela.mostrarOciosos; },
       dispensar: () => dispensar(() => dispensados.add(id)),
-      limpar: () => dispensar(() => itens().forEach((item) => dispensados.add(item.chave))),
-      mostrar: () => dispensar(() => itens().forEach((item) => dispensados.delete(item.chave))),
+      limpar: () => dispensar(() => tela.concluidos.forEach((item) => dispensados.add(item.chave))),
+      mostrar: () => dispensar(() => tela.concluidos.forEach((item) => dispensados.delete(item.chave))),
       subir: () => mover(id, -1),
       descer: () => mover(id, 1),
       aprovar: () => responder(id, 'aprovar', pedido),

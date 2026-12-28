@@ -12,6 +12,9 @@ O painel não cria nada sozinho e não decide por você. Quem cria e decide é v
   uma pergunta.
 - **Fila:** crie uma feature, suba ou desça na ordem.
 - **Aprovar ou Ajustar:** aparece quando o agente pede a sua resposta sobre um plano ou uma entrega.
+- **Filtro por feature:** com mais de uma feature começada, aparece no topo um círculo para cada uma. A borda gira
+  em azul quando há agente trabalhando nela e em vermelho quando ela espera você; em verde, está pronta. Clique para
+  ver só os agentes e o tempo dessa feature, e clique de novo para voltar a ver todas.
 - **Linha do tempo:** quanto cada agente trabalhou e quanto esperou. A primeira faixa é o agente principal; em
   vermelho, o tempo em que ele esperou você, com o total embaixo do nome. Uma espera longa aparece encurtada,
   com dois riscos; passe o mouse para ver a duração verdadeira.
@@ -119,7 +122,7 @@ acesso e os itens que você dispensou.
 
 De cada ação do Claude, o histórico guarda: horário, tipo do aviso, identificador da conversa e do
 agente, tipo do agente, nome da ferramenta, **nome** do arquivo (sem a pasta), a **descrição curta**
-que o Claude dá ao chamar um agente, se a resposta terminou em pergunta, se ficou algo em segundo
+que o Claude dá ao chamar um agente, o identificador da feature citada (como `f-1a2b3c4d`), se a resposta terminou em pergunta, se ficou algo em segundo
 plano e o motivo de uma interrupção. Acima de 5 MB, a metade mais antiga é apagada.
 
 **Não fica guardado:** o texto da conversa, os comandos e o conteúdo dos arquivos, a não ser o que o
@@ -255,6 +258,8 @@ Depois, estas configurações do Claude Code
 - **Permissão negada a um subagente.** Ele termina como "Concluído", mesmo sem ter feito a tarefa.
 - **Quem ficou esperando.** Uma sessão sem sinal por 12 horas é dada como encerrada. Ao abrir o painel,
   isso vale para quem não deu sinal nos últimos 10 minutos; se o Claude continuar, ela volta.
+- **Agente fora do filtro.** O painel sabe a feature pelo identificador que o Claude cita no comando ou ao chamar o
+  agente. O que ele fez antes de citar uma, e o histórico de versões anteriores, só aparece em "Todas".
 - **Mapa e linha do tempo.** Mostram o agente principal e até 18 subagentes, ou mais se houver
   mais ativos. "Mais N" diz quantos ficaram de fora.
 - **Mensagem logo após fechar o painel.** Em menos de cerca de 1 segundo, o Claude pode mostrar um

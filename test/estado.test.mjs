@@ -669,3 +669,27 @@ test('principal: sessão longa junta os trechos iguais', () => {
   const eventos = Array.from({ length: 3000 }, (_, i) => [usa(i * 2 + 1, null, 'Bash'), terminou(i * 2 + 2, 'Bash')]).flat();
   assert.deepEqual(principal(montar(PROMPT, ...eventos), 6001), [['w', 0, 6001]]);
 });
+
+test('feature do agente: a que a chamada diz; senão a de quem chamou; senão a que o principal tratava', () => {
+  const estado = montar(
+    { ...chama(1, null, 'dados', 'Antes') }, comeca(1, 'x', 'dados'),
+    ev(2, 'PreToolUse', { tool: 'Bash', feature: 'f-a' }),
+    { ...chama(3, null, 'lider', 'B'), feature: 'f-b' }, comeca(4, 'l', 'lider'),
+    chama(5, 'l', 'dados', 'Ler'), comeca(6, 'd', 'dados'),
+    ev(7, 'PreToolUse', { tool: 'Bash', feature: 'f-a' }),
+    chama(8, null, 'dev', 'Tela'), comeca(9, 'v', 'dev'),
+    ev(10, 'PreToolUse', { tool: 'Bash', feature: 'f-b' }),
+  );
+  const de = (id) => agente(estado, id, 20).feature;
+  assert.deepEqual([de('x'), de('l'), de('d'), de('v')], [null, 'f-b', 'f-b', 'f-a']);
+  const s = sessao(estado, 20);
+  assert.equal(s.feature, 'f-b');
+  assert.deepEqual(s.features, [['f-a', 2, 3], ['f-b', 3, 7], ['f-a', 7, 10], ['f-b', 10, 20]]);
+});
+
+test('feature: o que um subagente cita vale para ele, não para o principal', () => {
+  const estado = montar(chama(1, null, 'dados', 'X'), comeca(2, 'a', 'dados'),
+    { ...usa(3, 'a', 'Read'), feature: 'f-a' }, { ...chama(4, 'a', 'dados', 'Y'), feature: 'f-b' });
+  assert.equal(agente(estado, 'a', 5).feature, 'f-a');
+  assert.deepEqual([sessao(estado, 5).feature, sessao(estado, 5).features], [null, []]);
+});

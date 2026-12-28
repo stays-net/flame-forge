@@ -5,6 +5,10 @@ const CONHECIDOS = new Set(['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Po
   'PermissionRequest', 'SubagentStart', 'SubagentStop', 'Stop', 'StopFailure', 'Interrupt',
   'SessionEnd']);
 const CHAMADAS = new Set(['Agent', 'Task']);
+// O id de uma feature da fila. Só ele é tirado do pedido ao agente e do comando; o resto do texto não é guardado.
+const FEATURE = /(?<![\w-])f-[0-9a-f]{8}(?![\w-])/g;
+const NO_COMANDO = /forge\.mjs["']?\s+[a-z]+\s+["']?(f-[0-9a-f]{8})(?![\w-])/g;
+const NO_PLANO = /planos[\\/](f-[0-9a-f]{8})\.md$/g;
 const MOTIVOS = new Set(['stop', 'permission_denied', 'rewind', 'other']);
 
 export function normalizar(payload, agora) {
@@ -21,6 +25,7 @@ export function normalizar(payload, agora) {
     // win32 entende os dois separadores, em qualquer sistema
     arquivo: typeof caminho === 'string' ? path.win32.basename(caminho) : null,
     alvo: CHAMADAS.has(tool) ? alvo(payload) : null,
+    feature: featureCitada(tool, entrada, caminho),
     pergunta: tipo === 'Stop' && terminaPerguntando(payload.last_assistant_message),
     segundoPlano: tipo === 'Stop' && temSegundoPlano(payload.background_tasks),
     motivo: tipo === 'Interrupt' && MOTIVOS.has(payload.reason) ? payload.reason : null,
@@ -33,6 +38,16 @@ function alvo({ tool_input: entrada, tool_response: resposta }) {
     desc: entrada?.description ?? null,
     id: resposta?.agentId ?? null,
   };
+}
+
+// Mais de uma feature citada não diz de qual é o trabalho.
+function featureCitada(tool, entrada, caminho) {
+  const achar = (texto, padrao) => (typeof texto === 'string'
+    ? [...texto.matchAll(padrao)].map((achado) => achado[1] ?? achado[0]) : []);
+  let citadas = achar(caminho, NO_PLANO);
+  if (CHAMADAS.has(tool)) citadas = [...achar(entrada?.description, FEATURE), ...achar(entrada?.prompt, FEATURE)];
+  if (tool === 'Bash' || tool === 'PowerShell') citadas = achar(entrada?.command, NO_COMANDO);
+  return new Set(citadas).size === 1 ? citadas[0] : null;
 }
 
 function terminaPerguntando(texto) {

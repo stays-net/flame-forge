@@ -23,8 +23,9 @@ export function duracao(ms) {
   return h ? `${h}h${dois(m)}` : `${dois(m)}:${dois(s % 60)}`;
 }
 
+// `umaFeature`: só o tempo de uma feature; no intervalo, os agentes podem ter trabalhado em outra.
 // `principal`: a sessão com o nome que ela tem na tela. Não é subagente: não entra no limite.
-export function desenharLinha({ principal = null, agentes: todos, agora }) {
+export function desenharLinha({ principal = null, agentes: todos, agora, umaFeature = false }) {
   const agentes = limitar(todos);
   const vazio = agentes.length ? '' : '<p class="vazio">Nenhum subagente ainda.</p>';
   if (!principal && vazio) return vazio;
@@ -32,7 +33,7 @@ export function desenharLinha({ principal = null, agentes: todos, agora }) {
   const { inicio, fim, posicao, pausas } = escala;
   const { pai } = montarArvore(agentes);
   const cortes = pausas.map(([de, ate]) => `<rect class="corte" ${faixa(posicao, de, ate)} y="0" height="100%">`
-    + `<title>Ninguém trabalhou por ${duracao(ate - de)}</title></rect>`).join('');
+    + `<title>${umaFeature ? 'Nada desta feature por' : 'Ninguém trabalhou por'} ${duracao(ate - de)}</title></rect>`).join('');
   const linhas = agentes.map((agente) => {
     const ponto = agente.status === 'concluido'
       ? `<circle class="f" cx="${pct(posicao(agente.fim))}" cy="13" r="4"><title>Concluído ${hora(agente.fim)}</title></circle>` : '';

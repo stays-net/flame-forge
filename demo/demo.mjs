@@ -14,15 +14,17 @@ const LONGO = 'Permitir que o proprietário aprove pelo celular cada manutençã
 
 const ev = (sessao, hook_event_name, extras = {}) => ({ session_id: sessao, hook_event_name, ...extras });
 const de = (agente, tipo) => ({ agent_id: agente, agent_type: tipo });
-const chamar = (sessao, tipo, desc, por) => ev(sessao, 'PreToolUse', { ...por, tool_name: 'Agent',
-  tool_input: { subagent_type: tipo, description: desc } });
+const chamar = (sessao, tipo, desc, por, feature = '') => ev(sessao, 'PreToolUse', { ...por, tool_name: 'Agent',
+  tool_input: { subagent_type: tipo, description: desc, prompt: `Feature ${feature}` } });
+const comando = (sessao, texto) => ev(sessao, 'PreToolUse', { tool_name: 'Bash', tool_input: { command: `node forge.mjs ${texto}` } });
 const comecar = (sessao, id, tipo) => ev(sessao, 'SubagentStart', de(id, tipo));
 const parar = (sessao, id, tipo) => ev(sessao, 'SubagentStop', de(id, tipo));
 const usar = (sessao, tool, arquivo, por) => ev(sessao, 'PreToolUse', { ...por, tool_name: tool,
   tool_input: { file_path: `/projeto/${arquivo}` } });
 
 // [minutos atrás, payload do hook]
-function historico(cenario) {
+// `ids`: das features em andamento, para os agentes aparecerem em cada uma.
+function historico(cenario, ids) {
   if (cenario === 'vazio') return [];
   if (cenario === 'muitos' || cenario === 'longo') return varios(cenario);
   // No completo, a pergunta ficou horas sem resposta: a linha do tempo a encurta.
@@ -30,12 +32,18 @@ function historico(cenario) {
   const lista = [
     [95, ev('s0', 'UserPromptSubmit')], [94, ev('s0', 'Stop')],
     [42 + antes, ev('s1', 'UserPromptSubmit')],
+    [42 + antes, comando('s1', `dados ${ids.painel} consulta`)],
     [41 + antes, chamar('s1', 'arquiteto', 'Desenhar a solução')], [41 + antes, comecar('s1', 'a1', 'arquiteto')],
     [35 + antes, parar('s1', 'a1', 'arquiteto')],
     [34 + antes, chamar('s1', 'dados', 'Modelar a base')], [34 + antes, comecar('s1', 'a2', 'dados')],
     [27 + antes, parar('s1', 'a2', 'dados')],
     [26 + antes, ev('s1', 'Stop', { last_assistant_message: 'Posso construir a tela?' })],
     [20, ev('s1', 'UserPromptSubmit')],
+    [19.5, comando('s1', `dados ${ids.limpeza} consulta`)],
+    [19, chamar('s1', 'lider-plano', 'Planejar o aviso', {}, ids.limpeza)], [19, comecar('s1', 'b1', 'lider-plano')],
+    [18, chamar('s1', 'dados', 'Achar as limpezas do dia', de('b1', 'lider-plano'))], [18, comecar('s1', 'b2', 'dados')],
+    [14, parar('s1', 'b2', 'dados')], [13, parar('s1', 'b1', 'lider-plano')],
+    [12.5, comando('s1', `etapa ${ids.painel} construcao andamento`)],
     [17, ev('s1', 'PermissionRequest', { tool_name: 'Bash' })], [15, ev('s1', 'PostToolUse', { tool_name: 'Bash' })],
     [12, chamar('s1', 'dev', 'Construir a tela')], [12, comecar('s1', 'a3', 'dev')],
     [9, chamar('s1', 'dev', 'Listar reservas', de('a3', 'dev'))], [9, comecar('s1', 'a4', 'dev')],
@@ -44,8 +52,10 @@ function historico(cenario) {
     [3, parar('s1', 'a4', 'dev')],
     [2, ev('s1', 'PermissionRequest', { ...de('a6', 'teste'), tool_name: 'Bash' })],
   ];
-  if (cenario === 'parado') return [...lista.slice(0, 7), [26, ev('s1', 'Stop')]];
-  return [...lista, [5, ev('s2', 'UserPromptSubmit')], [4, usar('s2', 'Edit', 'contrato.md')]].sort((a, b) => b[0] - a[0]);
+  if (cenario === 'parado') return [...lista.slice(0, 8), [26, ev('s1', 'Stop')]];
+  return [...lista, [5, ev('s2', 'UserPromptSubmit')], [5, comando('s2', `etapa ${ids.relatorio} construcao andamento`)],
+    [4, chamar('s2', 'dev', 'Somar a receita por imóvel', {}, ids.relatorio)], [4, comecar('s2', 'c1', 'dev')],
+    [2, usar('s2', 'Edit', 'receita.ts', de('c1', 'dev'))]].sort((a, b) => b[0] - a[0]);
 }
 
 function varios(cenario) {
@@ -60,7 +70,8 @@ function varios(cenario) {
 }
 
 async function montarFila(dir, cenario) {
-  if (cenario === 'vazio') return;
+  if (cenario === 'vazio') return {};
+  const ids = {};
   const nova = (titulo) => criar(dir, titulo, 'agente');
   const pronta = await nova('Login com Google');
   await definirDados(dir, pronta.id, 'consulta');
@@ -69,17 +80,22 @@ async function montarFila(dir, cenario) {
     await responder(dir, pronta.id, 'aprovar', 'agente');
   }
   const atual = await nova(cenario === 'longo' ? LONGO : 'Painel de reservas do dia');
+  ids.painel = atual.id;
   await definirDados(dir, atual.id, 'consulta');
   await pedirAprovacao(dir, atual.id, 'plano');
   if (cenario !== 'parado') {
     await responder(dir, atual.id, 'aprovar', 'agente');
     await etapa(dir, atual.id, 'construcao', cenario === 'muitos' ? 'concluida' : 'andamento');
     const espera = await nova(cenario === 'longo' ? `${LONGO} e registre` : 'Aviso de limpeza atrasada');
+    ids.limpeza = espera.id;
     if (cenario !== 'muitos') await pedirAprovacao(dir, espera.id, 'plano'); // sem dados: aprovar volta erro
   }
   await nova(cenario === 'longo' ? 'Umapalavramuitocompridasemespaconenhumparaquebrarnocartao' : 'Exportar para planilha');
-  await nova('Relatório por imóvel');
+  const relatorio = await nova('Relatório por imóvel');
+  ids.relatorio = relatorio.id;
+  if (cenario === 'completo') await etapa(dir, relatorio.id, 'construcao', 'andamento');
   await nova('Lembrete de check-in');
+  return ids;
 }
 
 async function principal([cenario = 'completo', porta = '0']) {
@@ -89,9 +105,9 @@ async function principal([cenario = 'completo', porta = '0']) {
   try {
     await mkdir(path.join(dir, 'forge'));
     const agora = Date.now();
-    const linhas = historico(cenario).map(([atras, payload]) => `${JSON.stringify(normalizar(payload, agora - atras * MIN))}\n`);
+    const ids = await montarFila(dir, cenario);
+    const linhas = historico(cenario, ids).map(([atras, payload]) => `${JSON.stringify(normalizar(payload, agora - atras * MIN))}\n`);
     await writeFile(path.join(dir, 'forge', 'eventos.jsonl'), linhas.join(''));
-    await montarFila(dir, cenario);
     servidor = await iniciar({ dir, porta: Number(porta), codigo: CODIGO, codigoHook: CODIGO_HOOK, demo: true });
   } catch (falha) {
     await apagar();

@@ -32,6 +32,7 @@ export function aplicar(estado, evento) {
   }
   const sessao = obterSessao(estado, evento);
   sessao.ultimo = evento.t;
+  if (evento.feature && !evento.agente) marcarFeature(sessao, evento);
   if (evento.alvo) registrarChamada(sessao, evento);
   if (evento.agente) atualizarAgente(sessao, evento);
   else atualizarPrincipal(sessao, evento);
@@ -75,9 +76,36 @@ function obterSessao(estado, { sessao: id, t }) {
   if (!estado.sessoes.has(id)) {
     estado.sessoes.set(id, { id, status: 'trabalhando', desde: t, ultimo: t, fazendo: null,
       segundoPlano: false, permissao: false, agentes: new Map(), chamadas: [], antes: null,
-      trechos: [['w', t, null]], chamando: 0 }); // do agente principal, como nos subagentes
+      trechos: [['w', t, null]], chamando: 0, // do agente principal, como nos subagentes
+      marcos: [] }); // [desde quando, feature] em que o principal trabalha
   }
   return estado.sessoes.get(id);
+}
+
+// O principal trata de uma feature até citar outra.
+function marcarFeature(sessao, { feature, t }) {
+  if (sessao.marcos.at(-1)?.[1] !== feature) sessao.marcos.push([t, feature]);
+}
+
+function featureEm(sessao, t) {
+  return sessao.marcos.findLast(([desde]) => desde <= t)?.[1] ?? null;
+}
+
+// Vale o que a chamada diz; depois, o que o próprio agente citou, a feature de quem o chamou e, por
+// fim, a que o principal tratava na hora.
+function featureDoAgente(sessao, agente) {
+  const vistos = new Set();
+  let atual = agente;
+  while (atual && !vistos.has(atual)) {
+    vistos.add(atual);
+    const chamada = chamadaDe(sessao, atual.id);
+    const dita = chamada?.feature ?? atual.feature;
+    if (dita) return dita;
+    const pai = sessao.agentes.get(chamada?.por);
+    if (!pai) return featureEm(sessao, chamada?.t ?? atual.inicio);
+    atual = pai;
+  }
+  return null;
 }
 
 function mudarStatus(sessao, status, t) {
@@ -182,6 +210,7 @@ function descrever({ tipo, tool, arquivo }) {
 function novoAgente(id, t) {
   return { id, tipo: null, inicio: t, fim: null, ultimo: t, fazendo: null, trechos: [['w', t, null]],
     permissao: false,
+    feature: null, // a primeira que ele mesmo citou
     reabre: false, // encerrado por suposição: qualquer evento novo dele o reabre
     chamando: 0 }; // chamadas de agente sem resposta
 }
@@ -191,6 +220,8 @@ function atualizarAgente(sessao, evento) {
   if (!sessao.agentes.has(id)) sessao.agentes.set(id, novoAgente(id, t));
   const agente = sessao.agentes.get(id);
   agente.tipo ||= evento.agenteTipo;
+  // A chamada que ele faz pode ser sobre outra feature: não diz qual é a dele.
+  if (!evento.alvo) agente.feature ??= evento.feature ?? null;
 
   if (agente.fim !== null && (tipo === 'SubagentStart' || agente.reabre)) reabrir(sessao, agente, t);
   if (tipo === 'SubagentStart') parear(sessao, agente);
@@ -282,7 +313,7 @@ function reabrir(sessao, agente, t) {
   agente.reabre = false;
 }
 
-// Uma chamada é { por, tipo, desc, agente }; agente null = ainda sem par.
+// Uma chamada é { por, tipo, desc, agente, feature, t }; agente null = ainda sem par.
 function chamadaDe(sessao, agenteId) {
   return sessao.chamadas.find((chamada) => chamada.agente === agenteId);
 }
@@ -309,11 +340,11 @@ function parear(sessao, agente) {
   if (chamada) chamada.agente = agente.id;
 }
 
-function registrarChamada(sessao, { tipo: evento, agente: por, alvo }) {
+function registrarChamada(sessao, { tipo: evento, agente: por, alvo, feature = null, t }) {
   const { tipo, desc, id } = alvo;
-  if (evento === 'PreToolUse') sessao.chamadas.push({ por, tipo, desc, agente: null });
+  if (evento === 'PreToolUse') sessao.chamadas.push({ por, tipo, desc, agente: null, feature, t });
   if (evento === 'PostToolUseFailure') descartarFalha(sessao, { por, tipo, desc });
-  if (evento === 'PostToolUse' && id) confirmarPar(sessao, { por, tipo, desc, agente: id });
+  if (evento === 'PostToolUse' && id) confirmarPar(sessao, { por, tipo, desc, agente: id, feature, t });
 }
 
 // O PostToolUse diz qual agente nasceu de qual chamada: troca o par se o palpite errou.
@@ -409,6 +440,9 @@ function retratoSessao(sessao, agora) {
     fazendo: parada ? null : sessao.fazendo,
     trechos,
     esperou: somar(trechos, 'v'), // tempo do principal esperando a pessoa
+    feature: sessao.marcos.at(-1)?.[1] ?? null,
+    // [feature, de, até]: quando o principal tratou de cada uma.
+    features: sessao.marcos.map(([de, feature], i) => [feature, de, sessao.marcos[i + 1]?.[0] ?? Math.max(de, agora)]),
     agentes: [...sessao.agentes.values()].map((agente) => retratoAgente(sessao, agente, agora)),
   };
 }
@@ -437,6 +471,7 @@ function retratoAgente(sessao, agente, agora) {
     pai: chamada?.por ?? null,
     tipo: agente.tipo,
     desc: chamada?.desc ?? null,
+    feature: featureDoAgente(sessao, agente),
     status,
     permissao: status === 'esperando' && agente.permissao,
     inicio: agente.inicio,

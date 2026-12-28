@@ -8,7 +8,7 @@ test('guarda só metadados', () => {
   const e = normalizar(base({ agent_id: 'a1', agent_type: 'construtor', tool_name: 'Edit',
     tool_input: { file_path: '/home/ana/Meu Projeto/src/tela.js', new_string: 'SEGREDO' } }), 1000);
   assert.deepEqual(e, { t: 1000, tipo: 'PreToolUse', sessao: 's1', agente: 'a1', agenteTipo: 'construtor',
-    tool: 'Edit', arquivo: 'tela.js', alvo: null, pergunta: false, segundoPlano: false, motivo: null });
+    tool: 'Edit', arquivo: 'tela.js', alvo: null, feature: null, pergunta: false, segundoPlano: false, motivo: null });
 });
 
 test('comando do Bash não é guardado', () => {
@@ -84,4 +84,22 @@ test('R12: motivo do Interrupt só com os valores documentados', () => {
   assert.equal(motivo('Interrupt', 'SEGREDO'), null);
   assert.equal(motivo('Interrupt', undefined), null);
   assert.equal(motivo('SessionEnd', 'other'), null);
+});
+
+test('feature: guarda só o id citado, de um lugar conhecido', () => {
+  const feature = (tool_name, tool_input) => {
+    const e = normalizar(base({ tool_name, tool_input }), 1);
+    assert.equal(JSON.stringify(e).includes('SEGREDO'), false);
+    return e.feature;
+  };
+  assert.equal(feature('Agent', { description: 'Planejar', prompt: 'SEGREDO da feature f-1a2b3c4d, veja' }), 'f-1a2b3c4d');
+  assert.equal(feature('Agent', { prompt: 'f-1a2b3c4d e de novo f-1a2b3c4d' }), 'f-1a2b3c4d');
+  assert.equal(feature('Agent', { prompt: 'f-1a2b3c4d e f-99999999' }), null);
+  assert.equal(feature('Agent', { prompt: 'pdf-1a2b3c4d f-1a2b3c4d5 f-xyz' }), null);
+  assert.equal(feature('Agent', { prompt: { a: 1 } }), null);
+  assert.equal(feature('Bash', { command: 'node "/a b/bin/forge.mjs" etapa f-1a2b3c4d plano andamento # SEGREDO' }), 'f-1a2b3c4d');
+  assert.equal(feature('PowerShell', { command: "node forge.mjs relato f-1a2b3c4d - 'fala da f-99999999'" }), 'f-1a2b3c4d');
+  assert.equal(feature('Bash', { command: 'echo f-1a2b3c4d SEGREDO' }), null);
+  assert.equal(feature('Write', { file_path: 'C:\\p\\forge\\planos\\f-1a2b3c4d.md', content: 'SEGREDO f-99999999' }), 'f-1a2b3c4d');
+  assert.equal(feature('Read', { file_path: '/p/src/tela.js' }), null);
 });
